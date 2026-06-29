@@ -3,17 +3,38 @@ const { Pool } = require('pg');
 /**
  * PostgreSQL connection pool
  *
+ * WHY INDIVIDUAL PARAMS OVER DATABASE_URL?
+ * Special characters in passwords (&, !, ?, $) break URL parsers even when
+ * percent-encoded. Passing each param separately avoids all URL encoding issues.
+ *
  * WHY A POOL?
  * Creating a new TCP connection to Postgres on every request takes ~20ms.
- * A pool keeps N connections open and reuses them — effectively free after the first request.
+ * A pool keeps N connections open and reuses them — effectively free after the first.
  * max: 20 means we can handle 20 concurrent DB operations before queuing.
- * Postgres default connection limit is 100; pooling keeps us well within that.
  */
+
+// Build connection config — prefer individual vars, fall back to DATABASE_URL
+const connectionConfig = process.env.PGHOST
+  ? {
+      host:     process.env.PGHOST,
+      port:     parseInt(process.env.PGPORT || '5432'),
+      database: process.env.PGDATABASE || 'postgres',
+      user:     process.env.PGUSER     || 'postgres',
+      password: process.env.PGPASSWORD,
+      ssl: { rejectUnauthorized: false }, // required for Supabase
+    }
+  : {
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.NODE_ENV === 'production'
+        ? { rejectUnauthorized: false }
+        : false,
+    };
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  ...connectionConfig,
   max: 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  connectionTimeoutMillis: 5000,
 });
 
 pool.on('error', (err) => {
